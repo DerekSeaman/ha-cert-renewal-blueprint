@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.5**
+    **Version: 1.0.6**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -88,7 +88,7 @@ blueprint:
         minutes_until_nginx_restart:
           name: Minutes until Nginx restart
           description: Wait time after starting the app before the Nginx restart, so certbot can finish.
-          default: 1
+          default: 3
           selector:
             number:
               min: 1
@@ -112,7 +112,7 @@ blueprint:
         minutes_until_mqtt_restart:
           name: Minutes until Mosquitto restart
           description: Wait time after starting the app before the Mosquitto restart, so certbot can finish.
-          default: 1
+          default: 3
           selector:
             number:
               min: 1

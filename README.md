@@ -38,8 +38,8 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 
    **Restarts**
    - **Restart Home Assistant Core after renewal:** on by default. **Minutes until restart:** default 5
-   - **Restart Nginx (optional):** off by default. **Minutes until Nginx restart:** default 1. **Nginx app:** default `core_nginx_proxy`
-   - **Restart Mosquitto broker (optional):** off by default. **Minutes until Mosquitto restart:** default 1. **Mosquitto broker app:** default `core_mosquitto`
+   - **Restart Nginx (optional):** off by default. **Minutes until Nginx restart:** default 3. **Nginx app:** default `core_nginx_proxy`
+   - **Restart Mosquitto broker (optional):** off by default. **Minutes until Mosquitto restart:** default 3. **Mosquitto broker app:** default `core_mosquitto`
    - **Restart Zigbee2MQTT after Mosquitto (optional):** off by default; runs 15 seconds after the Mosquitto restart, and only with it. **Zigbee2MQTT app:** default `45df7312_zigbee2mqtt`
 
    Restarting Home Assistant restarts only Core. If you are using the NGINX, Mosquitto broker or Zigbee2MQTT apps, they need to be restarted separately.
