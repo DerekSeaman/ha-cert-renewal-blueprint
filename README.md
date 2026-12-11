@@ -59,7 +59,7 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 ## Behavior and known limits
 
 - The blueprint has two triggers: the daily check time, and Home Assistant starting.
-- The daily check runs at the set time. If the certificate has fewer days left than the threshold, the blueprint starts the Let's Encrypt app, then runs the enabled restarts. Certbot only renews when a certificate is within 30 days of expiry, so an early start is harmless.
+- The daily check runs at the set time. If the certificate has fewer days left than the threshold, the blueprint starts the Let's Encrypt app, then runs the enabled restarts. Certbot decides on its own whether the certificate is due; see [Renewals outside the blueprint](#renewals-outside-the-blueprint).
 - The startup run only sends the optional notification. It never starts the Let's Encrypt app or restarts anything.
 - Running the automation manually (**Run actions**) skips the days-left condition. It starts the Let's Encrypt app and runs the enabled restarts, however many days are left, and the notification follows the restart.
 - The restarts don't wait for proof that renewal succeeded. If restart is enabled, Core restarts after the delay whenever the check passes, even if renewal failed. If renewal keeps failing, Core restarts every day until the certificate is renewed. Turn on notifications to hear about it.
@@ -68,6 +68,25 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 - The Let's Encrypt app runs certbot when it starts and then exits. The blueprint starts it during the daily check when the certificate is inside the window.
 - The order of restarts is Mosquitto (then Zigbee2MQTT), then Nginx, then Core. Each restart waits for its own delay, so the delays add up.
 - The Mosquitto, Zigbee2MQTT and Nginx restarts have the same limit as the Core restart: they run whenever the check passes, even if renewal failed.
+
+## Renewals outside the blueprint
+
+The Let's Encrypt app runs certbot every time it starts, and certbot decides on its own whether the certificate is due for renewal. For Let's Encrypt's standard 90-day certificates, that's about 30 days before it expires:
+
+- Certbot before 4.0 renews at a fixed 30 days before expiry.
+- Certbot 4.0 and later renews when a third of the certificate's lifetime is left (half, if the lifetime is under 10 days), and may renew earlier when Let's Encrypt's renewal information (ARI) says to.
+
+The blueprint's **Renew when fewer than this many days remain** setting doesn't change any of this.
+
+If the app has **Start on boot** turned on, it starts with every host or Supervisor restart. Certbot then renews the certificate in the background as soon as it's due, which can be well before the blueprint's renewal window. The blueprint doesn't see these renewals and doesn't send a notification or restart anything afterward, so Home Assistant and the Nginx and Mosquitto apps can keep serving the old certificate until they're next restarted.
+
+If you don't want that, turn off **Start on boot** for the Let's Encrypt app under **Settings → Apps → Let's Encrypt → Info**, and rely on the blueprint to renew within your **Renew when fewer than this many days remain** setting. Keep that setting under a third of the certificate's lifetime: 29 days or less for 90-day certificates, which is the most the setting allows. Then certbot treats the certificate as due whenever the blueprint starts the app. With a shorter certificate and a larger window, certbot skips the renewal, and with the Core restart on, Home Assistant restarts every day without renewing until the certificate is due.
+
+With **Start on boot** off:
+
+- Pressing **Start** on the app, or running the automation manually (**Run actions**), still starts the app, and certbot still renews if the certificate is due.
+- The app's **force_renew** option makes certbot renew every time the app starts, whatever the days left. Keep it off unless you're forcing a renewal on purpose.
+- The blueprint is the only thing that renews the certificate automatically. If the automation is turned off, or Home Assistant is down at the check time every day through the whole window, the certificate expires. A larger window gives more chances to renew.
 
 ## Screenshot
 
