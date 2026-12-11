@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.3**
+    **Version: 1.0.4**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -146,17 +146,27 @@ blueprint:
       description: >-
         Notifications need the Core restart. They're sent after Home Assistant
         restarts, so with "Restart Home Assistant Core after renewal" off, no
-        notification is sent. A notification reports the certificate's days
-        left. It does not confirm that a renewal happened, because certbot
-        skips renewal until the certificate is due.
+        notification is sent. An outside-window notification reports the
+        certificate's days left. It does not confirm that a renewal happened,
+        because certbot skips renewal until the certificate is due.
       input:
-        send_notification:
-          name: Send notifications (optional)
+        send_outside_window_notification:
+          name: Send outside-window notification (optional)
           description: >-
             Optional. After the blueprint restarts Home Assistant Core, sends a
-            notification with the days left on the certificate, or a failure
-            message if it's still inside the renewal window. Needs the Core
-            restart to be on and a notification entity. Off by default.
+            message with the days left on the certificate when it is outside the
+            renewal window. Needs the Core restart to be on and a notification
+            entity. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        send_failure_notification:
+          name: Send failure notification (optional)
+          description: >-
+            Optional. After the blueprint restarts Home Assistant Core, sends a
+            failure message when the certificate is still inside the renewal
+            window. Needs the Core restart to be on and a notification entity.
+            Off by default.
           default: false
           selector:
             boolean: {}
@@ -217,7 +227,8 @@ variables:
   mqtt_app_slug: !input mqtt_app
   restart_z2m_enabled: !input restart_z2m_after_mqtt
   z2m_app_slug: !input z2m_app
-  notify_enabled: !input send_notification
+  notify_outside_enabled: !input send_outside_window_notification
+  notify_failure_enabled: !input send_failure_notification
   notify_targets: !input notify_entity
   notify_title: !input notification_title
   notify_message: !input notification_message
@@ -255,7 +266,7 @@ conditions:
       - and:
           - condition: trigger
             id: ha_start
-          - "{{ notify_enabled and restart_enabled and notify_targets | count > 0 }}"
+          - "{{ (notify_outside_enabled or notify_failure_enabled) and restart_enabled and notify_targets | count > 0 }}"
           - "{{ minutes_since_last_run >= 0 and minutes_since_last_run <= post_restart_window }}"
         alias: Home Assistant started soon after this automation restarted it
 
@@ -272,14 +283,29 @@ actions:
           days_left_now: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
           outside_window: "{{ days_left_now >= renew_days }}"
           days_text: "{{ days_left_now | string if days_left_now >= 0 else 'unknown' }}"
-      - action: notify.send_message
-        target:
-          entity_id: "{{ notify_targets }}"
-        data:
-          title: "{{ notify_title if outside_window else failure_title }}"
-          message: "{{ (notify_message if outside_window else failure_message) | replace('{days}', days_text) }}"
-        alias: Send the success or failure notification
-      - stop: Post-restart notification sent
+      - choose:
+          - conditions:
+              - "{{ outside_window and notify_outside_enabled }}"
+            sequence:
+              - action: notify.send_message
+                target:
+                  entity_id: "{{ notify_targets }}"
+                data:
+                  title: "{{ notify_title }}"
+                  message: "{{ notify_message | replace('{days}', days_text) }}"
+                alias: Send the outside-window notification
+          - conditions:
+              - "{{ not outside_window and notify_failure_enabled }}"
+            sequence:
+              - action: notify.send_message
+                target:
+                  entity_id: "{{ notify_targets }}"
+                data:
+                  title: "{{ failure_title }}"
+                  message: "{{ failure_message | replace('{days}', days_text) }}"
+                alias: Send the failure notification
+        alias: Send the notification that matches the result and is enabled
+      - stop: Post-restart notification handled
     alias: After a restart by this automation, report the result (if enabled)
 
   - action: hassio.app_start
