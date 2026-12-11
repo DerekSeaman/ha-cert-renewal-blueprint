@@ -1,0 +1,187 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The lint rules and the blueprint check live in this file, so the repo needs
+# no separate config files.
+
+jobs:
+  yamllint:
+    name: YAML lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install yamllint
+      - name: Run yamllint
+        # line-length: blueprint templates and descriptions run long.
+        # truthy: GitHub Actions uses "on:", which yamllint reads as a boolean.
+        # document-start: Home Assistant files don't start with "---".
+        run: >-
+          yamllint --strict --format github
+          -d "{extends: default, rules: {line-length: disable,
+          truthy: {allowed-values: ['true', 'false'], check-keys: false},
+          document-start: disable, comments: {min-spaces-from-content: 1}}}"
+          .
+
+  markdownlint:
+    name: Markdown lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write markdownlint config
+        # MD013 (line length) is off: prose is one paragraph per line.
+        run: |
+          cat > "$RUNNER_TEMP/.markdownlint-cli2.yaml" <<'EOF'
+          config:
+            default: true
+            MD013: false
+          EOF
+      - name: Run markdownlint
+        run: npx --yes markdownlint-cli2@0.24 --config "$RUNNER_TEMP/.markdownlint-cli2.yaml" "**/*.md"
+
+  blueprint:
+    name: Home Assistant blueprint check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: .github/workflows/lint.yml
+      - run: pip install homeassistant
+      - name: Write blueprint check
+        run: |
+          cat > "$RUNNER_TEMP/validate_blueprints.py" <<'EOF'
+          """Validate the automation blueprints in this repo with Home Assistant's own code.
+
+          For each blueprints/automation/**/*.yaml file:
+            1. Load it with Home Assistant's YAML loader, which understands !input.
+            2. Check it against Home Assistant's blueprint schema (metadata, inputs,
+               sections, selectors) and confirm every !input has a matching input.
+            3. Fail on inputs that are defined but never used.
+            4. Confirm the installed Home Assistant meets the blueprint's min_version.
+            5. Fill the inputs with their defaults (and a placeholder for inputs without
+               one), then validate the result the way Home Assistant validates an
+               automation it loads: triggers, conditions, actions and template syntax.
+
+          Nothing is run: entities, apps and services named in the blueprint are not
+          checked against a real installation.
+          """
+
+          import asyncio
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          from homeassistant import loader
+          from homeassistant.components.automation.config import async_validate_config_item
+          from homeassistant.components.blueprint.models import Blueprint, BlueprintInputs
+          from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+          from homeassistant.const import __version__ as HA_VERSION
+          from homeassistant.core import HomeAssistant
+          from homeassistant.helpers import condition, template, trigger
+          from homeassistant.util import yaml as yaml_util
+
+
+          def placeholder_for(selector: dict | None):
+              """Return a stand-in value for an input that has no default."""
+              selector = selector or {}
+              if "entity" in selector:
+                  domain = selector["entity"].get("domain", "sensor")
+                  if isinstance(domain, list):
+                      domain = domain[0]
+                  value = f"{domain}.example"
+                  return [value] if selector["entity"].get("multiple") else value
+              if "boolean" in selector:
+                  return False
+              if "number" in selector:
+                  return selector["number"].get("min", 0)
+              if "time" in selector:
+                  return "00:00:00"
+              return "example"
+
+
+          async def check(hass: HomeAssistant, path: Path) -> list[str]:
+              errors: list[str] = []
+              try:
+                  data = yaml_util.load_yaml_dict(str(path))
+                  blueprint = Blueprint(
+                      data,
+                      path=str(path),
+                      expected_domain="automation",
+                      schema=BLUEPRINT_SCHEMA,
+                  )
+              except Exception as err:  # noqa: BLE001 - report any load or schema error
+                  return [f"blueprint schema: {err}"]
+
+              unused = set(blueprint.inputs) - yaml_util.extract_inputs(blueprint.data)
+              if unused:
+                  errors.append(f"inputs defined but never used: {', '.join(sorted(unused))}")
+
+              if problems := blueprint.validate():
+                  errors.extend(f"compatibility: {p}" for p in problems)
+
+              supplied = {
+                  name: placeholder_for(spec.get("selector") if spec else None)
+                  for name, spec in blueprint.inputs.items()
+                  if not spec or "default" not in spec
+              }
+              try:
+                  inputs = BlueprintInputs(
+                      blueprint,
+                      {"use_blueprint": {"path": str(path), "input": supplied}},
+                  )
+                  await async_validate_config_item(hass, path.stem, inputs.async_substitute())
+              except Exception as err:  # noqa: BLE001 - report any substitution or validation error
+                  errors.append(f"automation: {err}")
+
+              return errors
+
+
+          async def main() -> int:
+              files = sorted(Path("blueprints/automation").rglob("*.yaml"))
+              if not files:
+                  print("No blueprints found under blueprints/automation")
+                  return 1
+
+              print(f"Home Assistant {HA_VERSION}")
+              # Validation needs a Home Assistant instance in the running event loop.
+              # This one is never started, and its config folder is thrown away.
+              with tempfile.TemporaryDirectory() as config_dir:
+                  hass = HomeAssistant(config_dir)
+                  loader.async_setup(hass)
+                  template.async_setup(hass)
+                  await condition.async_setup(hass)
+                  await trigger.async_setup(hass)
+                  failed = False
+                  try:
+                      for path in files:
+                          errors = await check(hass, path)
+                          if errors:
+                              failed = True
+                              print(f"FAIL {path}")
+                              for error in errors:
+                                  print(f"  - {error}")
+                          else:
+                              print(f"OK   {path}")
+                  finally:
+                      await hass.async_stop(force=True)
+              return 1 if failed else 0
+
+
+          if __name__ == "__main__":
+              sys.exit(asyncio.run(main()))
+          EOF
+      - name: Validate blueprints
+        run: python "$RUNNER_TEMP/validate_blueprints.py"

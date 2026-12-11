@@ -1,5 +1,7 @@
 # Let's Encrypt renewal blueprint for Home Assistant
 
+[![Lint](https://github.com/DerekSeaman/ha-cert-renewal-blueprint/actions/workflows/lint.yml/badge.svg)](https://github.com/DerekSeaman/ha-cert-renewal-blueprint/actions/workflows/lint.yml)
+
 An automation blueprint that starts the Let's Encrypt app when the certificate is close to expiry, then restarts Home Assistant Core so the renewed certificate is loaded.
 
 Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f784ec8a699b5929416261). This repo adapts it for Home Assistant 2026.12.
@@ -65,6 +67,14 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 - The Let's Encrypt app runs certbot when it starts and then exits. The blueprint starts it during the daily check when the certificate is inside the window.
 - The order of restarts is Mosquitto (then Zigbee2MQTT), then Nginx, then Core. Each restart waits for its own delay, so the delays add up.
 - The Mosquitto, Zigbee2MQTT and Nginx restarts have the same limit as the Core restart: they run whenever the check passes, even if renewal failed.
+
+## Automated checks
+
+Every push and pull request runs three checks in GitHub Actions. Their rules and the blueprint check script are all in [`.github/workflows/lint.yml`](.github/workflows/lint.yml).
+
+- **YAML lint:** `yamllint`, with line length turned off.
+- **Markdown lint:** `markdownlint-cli2`, with line length turned off.
+- **Home Assistant blueprint check:** loads the blueprint with the latest Home Assistant release and validates it the way Home Assistant does on import and load: the blueprint schema and selectors, that every `!input` is defined and every input is used, `min_version`, and, with defaults filled in, the triggers, conditions, actions and template syntax. It doesn't run the automation, so entity IDs, app slugs and services aren't checked.
 
 ## Credit
 
