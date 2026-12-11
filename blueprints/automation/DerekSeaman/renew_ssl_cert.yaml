@@ -1,21 +1,30 @@
 blueprint:
-  name: Renew Let's Encrypt Certificate
-  description: >-
-    Starts the Let's Encrypt app when the certificate is close to expiry, then
-    restarts Home Assistant Core so the renewed certificate is loaded.
-    Based on the blueprint by TJ-developer
-    (https://gist.github.com/TJ-developer/b216ee49b1f784ec8a699b5929416261).
+  name: 🔐 Renew Let's Encrypt Certificate
+  description: |
+    # 🔐 Renew Let's Encrypt Certificate
+
+    **Version: 1.0.1**
+
+    Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
+
+    Starts the Let's Encrypt app when the certificate is close to expiry, then restarts Home Assistant Core so the renewed certificate is loaded.
+
+    If this blueprint saves you a headache and you'd like to show your support or just say thanks, you can [buy me a coffee ☕](https://buymeacoffee.com/vdereks) 💙
+
+    Based on the blueprint by [TJ-developer](https://gist.github.com/TJ-developer/b216ee49b1f784ec8a699b5929416261).
+
+    Required = *
   domain: automation
   homeassistant:
     min_version: "2026.12.0"
   source_url: https://github.com/DerekSeaman/ha-cert-renewal-blueprint/blob/main/blueprints/automation/DerekSeaman/renew_ssl_cert.yaml
   input:
     certificate:
-      name: Certificate
+      name: Certificate *
       icon: mdi:certificate
       input:
         cert_expiry_sensor:
-          name: Certificate Expiry Sensor
+          name: Certificate Expiry Sensor *
           description: Sensor from the Certificate Expiry integration (https://www.home-assistant.io/integrations/cert_expiry).
           selector:
             entity:
