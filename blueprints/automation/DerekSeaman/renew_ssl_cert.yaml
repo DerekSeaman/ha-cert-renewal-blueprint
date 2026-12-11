@@ -1,0 +1,305 @@
+blueprint:
+  name: Renew Let's Encrypt Certificate
+  description: >-
+    Starts the Let's Encrypt app when the certificate is close to expiry, then
+    restarts Home Assistant Core so the renewed certificate is loaded.
+    Based on the blueprint by TJ-developer
+    (https://gist.github.com/TJ-developer/b216ee49b1f784ec8a699b5929416261).
+  domain: automation
+  homeassistant:
+    min_version: "2026.12.0"
+  source_url: https://github.com/DerekSeaman/ha-cert-renewal-blueprint/blob/main/blueprints/automation/DerekSeaman/renew_ssl_cert.yaml
+  input:
+    certificate:
+      name: Certificate
+      icon: mdi:certificate
+      input:
+        cert_expiry_sensor:
+          name: Certificate Expiry Sensor
+          description: Sensor from the Certificate Expiry integration (https://www.home-assistant.io/integrations/cert_expiry).
+          selector:
+            entity:
+              domain: sensor
+              integration: cert_expiry
+        letsencrypt_app:
+          name: Let's Encrypt app
+          description: The Let's Encrypt app that issues the certificate.
+          default: core_letsencrypt
+          selector:
+            app: {}
+        renew_date:
+          name: Renew when fewer than this many days remain
+          description: The app is started when the certificate has fewer than this many days left.
+          default: 7
+          selector:
+            number:
+              min: 1
+              max: 29
+              mode: slider
+              unit_of_measurement: days
+        time_to_check_cert:
+          name: Certificate check time
+          description: Time of day when the certificate expiry is checked.
+          default: "02:00:00"
+          selector:
+            time: {}
+    restarts:
+      name: Restarts
+      icon: mdi:restart
+      description: >-
+        Restarting Home Assistant restarts only Core. If you are using the
+        NGINX, Mosquitto broker or Zigbee2MQTT apps, they need to be restarted
+        separately.
+      input:
+        restart_after_renewal:
+          name: Restart Home Assistant Core after renewal
+          description: >-
+            Restarts Home Assistant Core so it loads the renewed certificate. This
+            does not reboot the host. If renewal keeps failing, Core restarts on
+            every daily check while the certificate is inside the renewal window.
+          default: true
+          selector:
+            boolean: {}
+        minutes_until_restart:
+          name: Minutes until restart
+          description: Wait time after starting the app before the restart, so certbot can finish.
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 60
+              mode: slider
+              unit_of_measurement: minutes
+        restart_nginx_after_renewal:
+          name: Restart Nginx (optional)
+          description: Optional. Restarts the Nginx proxy app after the check runs. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        minutes_until_nginx_restart:
+          name: Minutes until Nginx restart
+          description: Wait time after starting the app before the Nginx restart, so certbot can finish.
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 60
+              mode: slider
+              unit_of_measurement: minutes
+        nginx_app:
+          name: Nginx app
+          description: The Nginx proxy app to restart.
+          default: core_nginx_proxy
+          selector:
+            app: {}
+        restart_mqtt_after_renewal:
+          name: Restart Mosquitto broker (optional)
+          description: >-
+            Optional. Restarts the Mosquitto broker app after the check runs, so it
+            loads the renewed certificate from the ssl folder. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        minutes_until_mqtt_restart:
+          name: Minutes until Mosquitto restart
+          description: Wait time after starting the app before the Mosquitto restart, so certbot can finish.
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 60
+              mode: slider
+              unit_of_measurement: minutes
+        mqtt_app:
+          name: Mosquitto broker app
+          description: The Mosquitto broker app to restart.
+          default: core_mosquitto
+          selector:
+            app: {}
+        restart_z2m_after_mqtt:
+          name: Restart Zigbee2MQTT after Mosquitto (optional)
+          description: >-
+            Optional. Restarts the Zigbee2MQTT app 15 seconds after the Mosquitto
+            restart. Only runs when the Mosquitto restart is enabled. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        z2m_app:
+          name: Zigbee2MQTT app
+          description: The Zigbee2MQTT app to restart.
+          default: 45df7312_zigbee2mqtt
+          selector:
+            app: {}
+    notifications:
+      name: Notifications
+      icon: mdi:bell
+      collapsed: true
+      input:
+        send_notification:
+          name: Send notification
+          description: Sends a notification after the check runs.
+          default: false
+          selector:
+            boolean: {}
+        notify_entity:
+          name: Notification entity
+          description: A notify entity to send the notification to, such as the one for your phone's mobile app.
+          default: []
+          selector:
+            entity:
+              domain: notify
+              multiple: true
+        notification_title:
+          name: Notification title
+          default: Let's Encrypt certificate check
+          selector:
+            text: {}
+        notification_message:
+          name: Notification message
+          default: Certificate was checked
+          selector:
+            text: {}
+        notify_on_failure:
+          name: Notify if renewal failed (optional)
+          description: >-
+            Optional. When Home Assistant starts, sends a notification to the
+            notification entities above if the certificate is still inside the
+            renewal window, which means the last renewal failed. Needs the Core
+            restart to be on, because the expiry sensor only updates when Core
+            restarts. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        failure_notification_message:
+          name: Renewal failure message (optional)
+          description: >-
+            Optional. The message sent when renewal failed. Use {days} to insert
+            the number of days until the certificate expires.
+          default: >-
+            Certificate renewal failed. The certificate still expires in {days}
+            days. Check the Let's Encrypt app log.
+          selector:
+            text:
+              multiline: true
+
+mode: single
+
+variables:
+  certificate_entity: !input cert_expiry_sensor
+  renew_days: !input renew_date
+  letsencrypt_app_slug: !input letsencrypt_app
+  restart_enabled: !input restart_after_renewal
+  restart_delay_minutes: !input minutes_until_restart
+  restart_nginx_enabled: !input restart_nginx_after_renewal
+  nginx_restart_delay_minutes: !input minutes_until_nginx_restart
+  nginx_app_slug: !input nginx_app
+  restart_mqtt_enabled: !input restart_mqtt_after_renewal
+  mqtt_restart_delay_minutes: !input minutes_until_mqtt_restart
+  mqtt_app_slug: !input mqtt_app
+  restart_z2m_enabled: !input restart_z2m_after_mqtt
+  z2m_app_slug: !input z2m_app
+  notify_enabled: !input send_notification
+  notify_targets: !input notify_entity
+  notify_title: !input notification_title
+  notify_message: !input notification_message
+  notify_failure_enabled: !input notify_on_failure
+  failure_message: !input failure_notification_message
+  days_left: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
+
+triggers:
+  - trigger: time
+    at: !input time_to_check_cert
+    id: daily_check
+  - trigger: homeassistant
+    event: start
+    id: ha_start
+
+conditions:
+  - or:
+      - condition: trigger
+        id: ha_start
+      - "{{ days_left >= 0 and days_left < renew_days }}"
+
+actions:
+  - if:
+      - condition: trigger
+        id: ha_start
+    then:
+      - if:
+          - "{{ notify_failure_enabled and restart_enabled and notify_targets | count > 0 }}"
+        then:
+          - wait_template: "{{ states(certificate_entity) not in ['unknown', 'unavailable'] }}"
+            timeout: "00:05:00"
+            continue_on_timeout: true
+            alias: Wait for the expiry sensor to load after startup
+          - variables:
+              days_left_now: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
+          - if:
+              - "{{ days_left_now >= 0 and days_left_now < renew_days }}"
+            then:
+              - action: notify.send_message
+                target:
+                  entity_id: "{{ notify_targets }}"
+                data:
+                  title: Certificate renewal failed
+                  message: "{{ failure_message | replace('{days}', days_left_now | string) }}"
+            alias: Notify if still inside the renewal window
+      - stop: Startup failure check done
+    alias: On Home Assistant start, check for a failed renewal (if enabled)
+
+  - action: hassio.app_start
+    data:
+      app: "{{ letsencrypt_app_slug }}"
+    alias: Start the Let's Encrypt app (certbot renews only when due)
+
+  - if:
+      - "{{ notify_enabled and notify_targets | count > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: "{{ notify_targets }}"
+        data:
+          title: "{{ notify_title }}"
+          message: "{{ notify_message }}"
+    alias: Send notification (if enabled)
+
+  - if:
+      - "{{ restart_mqtt_enabled }}"
+    then:
+      - delay:
+          minutes: "{{ mqtt_restart_delay_minutes }}"
+      - action: hassio.app_restart
+        data:
+          app: "{{ mqtt_app_slug }}"
+        alias: Restart Mosquitto broker app
+      - if:
+          - "{{ restart_z2m_enabled }}"
+        then:
+          - delay:
+              seconds: 15
+          - action: hassio.app_restart
+            data:
+              app: "{{ z2m_app_slug }}"
+            alias: Restart Zigbee2MQTT app
+        alias: Restart Zigbee2MQTT (if enabled)
+    alias: Restart Mosquitto (if enabled)
+
+  - if:
+      - "{{ restart_nginx_enabled }}"
+    then:
+      - delay:
+          minutes: "{{ nginx_restart_delay_minutes }}"
+      - action: hassio.app_restart
+        data:
+          app: "{{ nginx_app_slug }}"
+        alias: Restart Nginx proxy app
+    alias: Restart Nginx (if enabled)
+
+  - if:
+      - "{{ restart_enabled }}"
+    then:
+      - delay:
+          minutes: "{{ restart_delay_minutes }}"
+      - action: homeassistant.restart
+        alias: Restart Home Assistant Core to load the new certificate
+    alias: Restart Core (if enabled)
