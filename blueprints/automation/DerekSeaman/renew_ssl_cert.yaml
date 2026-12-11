@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.1**
+    **Version: 1.0.2**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -143,10 +143,18 @@ blueprint:
       name: Notifications
       icon: mdi:bell
       collapsed: true
+      description: >-
+        Notifications need the Core restart. They're sent after Home Assistant
+        restarts and loads the renewed certificate, so with "Restart Home
+        Assistant Core after renewal" off, no notification is sent.
       input:
         send_notification:
-          name: Send notification
-          description: Sends a notification after the check runs.
+          name: Send notifications (optional)
+          description: >-
+            Optional. After the blueprint restarts Home Assistant Core, sends a
+            success or failure notification once the renewed certificate is
+            loaded. Needs the Core restart to be on and a notification entity.
+            Off by default.
           default: false
           selector:
             boolean: {}
@@ -159,31 +167,30 @@ blueprint:
               domain: notify
               multiple: true
         notification_title:
-          name: Notification title
+          name: Success message title
           default: Let's Encrypt certificate check
           selector:
             text: {}
         notification_message:
-          name: Notification message
-          default: Certificate was checked
+          name: Success message
+          description: >-
+            Sent when the certificate is outside the renewal window after the
+            restart. Use {days} to insert the number of days until it expires.
+          default: Certificate was successfully renewed.
+          selector:
+            text:
+              multiline: true
+        failure_notification_title:
+          name: Failure message title
+          default: Certificate renewal failed
           selector:
             text: {}
-        notify_on_failure:
-          name: Notify if renewal failed (optional)
-          description: >-
-            Optional. When Home Assistant starts, sends a notification to the
-            notification entities above if the certificate is still inside the
-            renewal window, which means the last renewal failed. Needs the Core
-            restart to be on, because the expiry sensor only updates when Core
-            restarts. Off by default.
-          default: false
-          selector:
-            boolean: {}
         failure_notification_message:
-          name: Renewal failure message (optional)
+          name: Failure message
           description: >-
-            Optional. The message sent when renewal failed. Use {days} to insert
-            the number of days until the certificate expires.
+            Sent when the certificate is still inside the renewal window after
+            the restart, which means renewal failed. Use {days} to insert the
+            number of days until it expires.
           default: >-
             Certificate renewal failed. The certificate still expires in {days}
             days. Check the Let's Encrypt app log.
@@ -211,9 +218,22 @@ variables:
   notify_targets: !input notify_entity
   notify_title: !input notification_title
   notify_message: !input notification_message
-  notify_failure_enabled: !input notify_on_failure
+  failure_title: !input failure_notification_title
   failure_message: !input failure_notification_message
   days_left: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
+  # Minutes since this automation last ran its actions, read from its own state
+  # before this run. Home Assistant keeps last_triggered across restarts.
+  minutes_since_last_run: >-
+    {% set lt = this.attributes.last_triggered if this and this.attributes is defined else none %}
+    {% set ts = as_timestamp(lt, none) if lt else none %}
+    {{ -1 if ts is none else ((as_timestamp(now()) - ts) / 60) | int }}
+  # How long after a run its Core restart can land: every enabled delay, plus
+  # 30 minutes for the restart itself.
+  post_restart_window: >-
+    {{ restart_delay_minutes
+       + (mqtt_restart_delay_minutes if restart_mqtt_enabled else 0)
+       + (nginx_restart_delay_minutes if restart_nginx_enabled else 0)
+       + 30 }}
 
 triggers:
   - trigger: time
@@ -225,52 +245,44 @@ triggers:
 
 conditions:
   - or:
-      - condition: trigger
-        id: ha_start
-      - "{{ days_left >= 0 and days_left < renew_days }}"
+      - and:
+          - condition: trigger
+            id: daily_check
+          - "{{ days_left >= 0 and days_left < renew_days }}"
+      - and:
+          - condition: trigger
+            id: ha_start
+          - "{{ notify_enabled and restart_enabled and notify_targets | count > 0 }}"
+          - "{{ minutes_since_last_run >= 0 and minutes_since_last_run <= post_restart_window }}"
+        alias: Home Assistant started soon after this automation restarted it
 
 actions:
   - if:
       - condition: trigger
         id: ha_start
     then:
-      - if:
-          - "{{ notify_failure_enabled and restart_enabled and notify_targets | count > 0 }}"
-        then:
-          - wait_template: "{{ states(certificate_entity) not in ['unknown', 'unavailable'] }}"
-            timeout: "00:05:00"
-            continue_on_timeout: true
-            alias: Wait for the expiry sensor to load after startup
-          - variables:
-              days_left_now: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
-          - if:
-              - "{{ days_left_now >= 0 and days_left_now < renew_days }}"
-            then:
-              - action: notify.send_message
-                target:
-                  entity_id: "{{ notify_targets }}"
-                data:
-                  title: Certificate renewal failed
-                  message: "{{ failure_message | replace('{days}', days_left_now | string) }}"
-            alias: Notify if still inside the renewal window
-      - stop: Startup failure check done
-    alias: On Home Assistant start, check for a failed renewal (if enabled)
+      - wait_template: "{{ states(certificate_entity) not in ['unknown', 'unavailable'] }}"
+        timeout: "00:05:00"
+        continue_on_timeout: true
+        alias: Wait for the expiry sensor to load after startup
+      - variables:
+          days_left_now: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
+          renewed: "{{ days_left_now >= renew_days }}"
+          days_text: "{{ days_left_now | string if days_left_now >= 0 else 'unknown' }}"
+      - action: notify.send_message
+        target:
+          entity_id: "{{ notify_targets }}"
+        data:
+          title: "{{ notify_title if renewed else failure_title }}"
+          message: "{{ (notify_message if renewed else failure_message) | replace('{days}', days_text) }}"
+        alias: Send the success or failure notification
+      - stop: Post-restart notification sent
+    alias: After a restart by this automation, report the result (if enabled)
 
   - action: hassio.app_start
     data:
       app: "{{ letsencrypt_app_slug }}"
     alias: Start the Let's Encrypt app (certbot renews only when due)
-
-  - if:
-      - "{{ notify_enabled and notify_targets | count > 0 }}"
-    then:
-      - action: notify.send_message
-        target:
-          entity_id: "{{ notify_targets }}"
-        data:
-          title: "{{ notify_title }}"
-          message: "{{ notify_message }}"
-    alias: Send notification (if enabled)
 
   - if:
       - "{{ restart_mqtt_enabled }}"

@@ -12,9 +12,9 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 - Guards against `unknown` and `unavailable` sensor states.
 - Sends optional notifications to `notify` entities with `notify.send_message`, instead of a device ID.
 - Declares `min_version: 2026.12.0`.
-- Adds an optional Nginx restart (off by default). It uses `hassio.app_restart` and an Nginx app selector, defaulting to `core_nginx_proxy`. It runs after the notification and before the Core restart.
+- Adds an optional Nginx restart (off by default). It uses `hassio.app_restart` and an Nginx app selector, defaulting to `core_nginx_proxy`. It runs before the Core restart.
 - Adds an optional Mosquitto broker restart (off by default), with an optional Zigbee2MQTT restart 15 seconds later. Mosquitto reads the certificate files from the `ssl` folder only when it starts, so it needs its own restart; restarting Core doesn't update it. Defaults are `core_mosquitto` and `45df7312_zigbee2mqtt`.
-- Adds an optional failure notification (off by default). After Home Assistant starts, it checks whether the certificate is still inside the renewal window and, if so, notifies that the renewal failed.
+- Moves the optional notification to after the Core restart, so it reports whether renewal succeeded or failed.
 
 ## Import into Home Assistant
 
@@ -46,22 +46,25 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 
    **Notifications (optional, collapsed)**
 
-   Notifications are optional and off by default. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action.
-   - **Send notification (optional):** off by default. Sends a notification each time the daily check starts the Let's Encrypt app.
-   - **Notification entity:** one or more `notify` entities. Needed for either notification; with none selected, nothing is sent.
-   - **Notification title:** default "Let's Encrypt certificate check"
-   - **Notification message:** default "Certificate was checked"
-   - **Notify if renewal failed (optional):** off by default. Needs a notification entity and the Core restart.
-   - **Renewal failure message (optional):** default "Certificate renewal failed. The certificate still expires in {days} days. Check the Let's Encrypt app log." `{days}` is replaced with the days until expiry.
+   Notifications are optional and off by default. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action. One notification is sent after the blueprint's Core restart, once the renewed certificate is loaded: a success message if the certificate is now outside the renewal window, or a failure message if it's still inside. Nothing is sent before the restart.
+   - **Send notifications (optional):** off by default. Needs the Core restart to be on.
+   - **Notification entity:** one or more `notify` entities. With none selected, nothing is sent.
+   - **Success message title:** default "Let's Encrypt certificate check"
+   - **Success message:** default "Certificate was successfully renewed."
+   - **Failure message title:** default "Certificate renewal failed"
+   - **Failure message:** default "Certificate renewal failed. The certificate still expires in {days} days. Check the Let's Encrypt app log."
+
+   In either message, `{days}` is replaced with the days until the certificate expires.
 
 ## Behavior and known limits
 
 - The blueprint has two triggers: the daily check time, and Home Assistant starting.
-- The daily check runs at the set time. If the certificate has fewer days left than the threshold, the blueprint starts the Let's Encrypt app, sends the optional notification, then runs the enabled restarts. Certbot only renews when a certificate is within 30 days of expiry, so an early start is harmless.
-- The startup run only checks for a failed renewal. It never starts the Let's Encrypt app or restarts anything, and does nothing unless the failure notification is on.
-- Running the automation manually (**Run actions**) skips the days-left condition. It starts the Let's Encrypt app, sends the optional notification and runs the enabled restarts, however many days are left.
-- The restarts don't wait for proof that renewal succeeded. If restart is enabled, Core restarts after the delay whenever the check passes, even if renewal failed. If renewal keeps failing, Core restarts every day until the certificate is renewed. Turn on the failure notification to hear about it.
-- The failure notification relies on the Certificate Expiry sensor, which reads the certificate Home Assistant serves. That only changes when Core restarts, so the check runs at startup and only when the Core restart is on. If Home Assistant restarts for another reason after the certificate enters the window but before the daily check has tried a renewal, you get a failure notice early. The message gives the days left, so it stays accurate.
+- The daily check runs at the set time. If the certificate has fewer days left than the threshold, the blueprint starts the Let's Encrypt app, then runs the enabled restarts. Certbot only renews when a certificate is within 30 days of expiry, so an early start is harmless.
+- The startup run only sends the optional notification. It never starts the Let's Encrypt app or restarts anything.
+- Running the automation manually (**Run actions**) skips the days-left condition. It starts the Let's Encrypt app and runs the enabled restarts, however many days are left, and the notification follows the restart.
+- The restarts don't wait for proof that renewal succeeded. If restart is enabled, Core restarts after the delay whenever the check passes, even if renewal failed. If renewal keeps failing, Core restarts every day until the certificate is renewed. Turn on notifications to hear about it.
+- The notification relies on the Certificate Expiry sensor, which reads the certificate Home Assistant serves. That only changes when Core restarts, so the notification is sent at startup and only when the Core restart is on.
+- At startup, the blueprint sends the notification only if its own last run was recent enough to have caused the restart: within the restart delays plus 30 minutes. It reads that from the automation's last-triggered time, which Home Assistant keeps across restarts. Other restarts send nothing. One exception: a second restart within that window after the notification sends it again, because the notification run counts as a run too.
 - The Let's Encrypt app runs certbot when it starts and then exits. The blueprint starts it during the daily check when the certificate is inside the window.
 - The order of restarts is Mosquitto (then Zigbee2MQTT), then Nginx, then Core. Each restart waits for its own delay, so the delays add up.
 - The Mosquitto, Zigbee2MQTT and Nginx restarts have the same limit as the Core restart: they run whenever the check passes, even if renewal failed.
