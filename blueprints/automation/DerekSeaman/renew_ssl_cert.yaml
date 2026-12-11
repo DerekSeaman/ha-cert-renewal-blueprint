@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.6**
+    **Version: 1.0.7**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -163,8 +163,8 @@ blueprint:
       collapsed: true
       description: >-
         Sent after the restart when the certificate is outside the renewal
-        window. It reports the days left. It does not confirm that a renewal
-        happened, because certbot skips renewal until the certificate is due.
+        window. It reports the days left. It doesn't show whether certbot
+        renewed, because renewal is decided by certbot, not the blueprint.
       input:
         send_outside_window_notification:
           name: Send outside-window notification (optional)

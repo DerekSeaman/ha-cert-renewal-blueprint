@@ -54,7 +54,7 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
    - **Outside renewal window message title:** default "Let's Encrypt certificate check"
    - **Outside renewal window message:** default "Certificate check complete. {days} days until it expires."
 
-   The outside-window message does not mean the certificate was renewed. Certbot skips renewal until the certificate is due, so a check can pass with no renewal.
+   Renewal is decided by certbot, not the blueprint. With **Start on boot** on, certbot can renew whenever the app starts, including at boot, once its own rules say the certificate is due. The blueprint's window only controls when it starts the app and restarts Core. The notifications report the days left after that restart; they don't say whether certbot renewed.
 
    **Failure notification (optional, collapsed)**
    - **Send failure notification (optional):** off by default. Needs the Core restart to be on.
