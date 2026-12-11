@@ -85,7 +85,7 @@ The Let's Encrypt app runs certbot every time it starts, and certbot decides on 
 
 The blueprint's **Renew when fewer than this many days remain** setting doesn't change any of this.
 
-If the Let's Encrypt app has **Start on boot** turned on, it starts with every host or Supervisor restart. Certbot then renews the certificate in the background as soon as it's due, which can be well before the blueprint's renewal window. The blueprint doesn't see these renewals and doesn't send a notification or restart anything afterward, so Home Assistant and the Nginx and Mosquitto apps can keep serving the old certificate until they're next restarted.
+If the Let's Encrypt app has **Start on boot** turned on, it starts with every host or Supervisor restart. Certbot then renews the certificate in the background as soon as certbot considers it due, which can be well before the blueprint's renewal window. The blueprint doesn't see these renewals and doesn't send a notification or restart anything afterward, so Home Assistant and the Nginx and Mosquitto apps can keep serving the old certificate until they're next restarted.
 
 If you don't want that, turn off **Start on boot** for the Let's Encrypt app under **Settings → Apps → Let's Encrypt → Info**, and rely on the blueprint to renew within your **Renew when fewer than this many days remain** setting. Keep that setting under a third of the certificate's lifetime: 29 days or less for 90-day certificates, which is the most the setting allows. Then certbot treats the certificate as due whenever the blueprint starts the app. With a shorter certificate and a larger window, certbot skips the renewal, and with the Core restart on, Home Assistant restarts every day without renewing until the certificate is due.
 
