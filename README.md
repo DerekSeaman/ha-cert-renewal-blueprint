@@ -14,7 +14,7 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 - Declares `min_version: 2026.12.0`.
 - Adds an optional Nginx restart (off by default). It uses `hassio.app_restart` and an Nginx app selector, defaulting to `core_nginx_proxy`. It runs before the Core restart.
 - Adds an optional Mosquitto broker restart (off by default), with an optional Zigbee2MQTT restart 15 seconds later. Mosquitto reads the certificate files from the `ssl` folder only when it starts, so it needs its own restart; restarting Core doesn't update it. Defaults are `core_mosquitto` and `45df7312_zigbee2mqtt`.
-- Moves the optional notification to after the Core restart, so it reports whether renewal succeeded or failed.
+- Moves the optional notification to after the Core restart. It reports the certificate's days left, or a failure if it's still inside the renewal window. It doesn't claim a renewal happened, because certbot skips renewal until the certificate is due.
 
 ## Import into Home Assistant
 
@@ -46,11 +46,11 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 
    **Notifications (optional, collapsed)**
 
-   Notifications are optional and off by default. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action. One notification is sent after the blueprint's Core restart, once the renewed certificate is loaded: a success message if the certificate is now outside the renewal window, or a failure message if it's still inside. Nothing is sent before the restart.
+   Notifications are optional and off by default. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action. One notification is sent after the blueprint's Core restart: a message with the days left if the certificate is now outside the renewal window, or a failure message if it's still inside. The first message does not mean the certificate was renewed. Certbot skips renewal until the certificate is due, so a check can pass with no renewal. Nothing is sent before the restart.
    - **Send notifications (optional):** off by default. Needs the Core restart to be on.
    - **Notification entity:** one or more `notify` entities. With none selected, nothing is sent.
-   - **Success message title:** default "Let's Encrypt certificate check"
-   - **Success message:** default "Certificate was successfully renewed."
+   - **Outside renewal window message title:** default "Let's Encrypt certificate check"
+   - **Outside renewal window message:** default "Certificate check complete. {days} days until it expires."
    - **Failure message title:** default "Certificate renewal failed"
    - **Failure message:** default "Certificate renewal failed. The certificate still expires in {days} days. Check the Let's Encrypt app log."
 

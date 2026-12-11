@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.2**
+    **Version: 1.0.3**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -145,16 +145,18 @@ blueprint:
       collapsed: true
       description: >-
         Notifications need the Core restart. They're sent after Home Assistant
-        restarts and loads the renewed certificate, so with "Restart Home
-        Assistant Core after renewal" off, no notification is sent.
+        restarts, so with "Restart Home Assistant Core after renewal" off, no
+        notification is sent. A notification reports the certificate's days
+        left. It does not confirm that a renewal happened, because certbot
+        skips renewal until the certificate is due.
       input:
         send_notification:
           name: Send notifications (optional)
           description: >-
             Optional. After the blueprint restarts Home Assistant Core, sends a
-            success or failure notification once the renewed certificate is
-            loaded. Needs the Core restart to be on and a notification entity.
-            Off by default.
+            notification with the days left on the certificate, or a failure
+            message if it's still inside the renewal window. Needs the Core
+            restart to be on and a notification entity. Off by default.
           default: false
           selector:
             boolean: {}
@@ -167,16 +169,17 @@ blueprint:
               domain: notify
               multiple: true
         notification_title:
-          name: Success message title
+          name: Outside renewal window message title
           default: Let's Encrypt certificate check
           selector:
             text: {}
         notification_message:
-          name: Success message
+          name: Outside renewal window message
           description: >-
             Sent when the certificate is outside the renewal window after the
-            restart. Use {days} to insert the number of days until it expires.
-          default: Certificate was successfully renewed.
+            restart. It does not mean renewal happened. Use {days} to insert the
+            number of days until it expires.
+          default: Certificate check complete. {days} days until it expires.
           selector:
             text:
               multiline: true
@@ -267,14 +270,14 @@ actions:
         alias: Wait for the expiry sensor to load after startup
       - variables:
           days_left_now: "{% set ts = as_timestamp(states(certificate_entity), none) %}{{ -1 if ts is none else ((ts - as_timestamp(now())) / 86400) | int }}"
-          renewed: "{{ days_left_now >= renew_days }}"
+          outside_window: "{{ days_left_now >= renew_days }}"
           days_text: "{{ days_left_now | string if days_left_now >= 0 else 'unknown' }}"
       - action: notify.send_message
         target:
           entity_id: "{{ notify_targets }}"
         data:
-          title: "{{ notify_title if renewed else failure_title }}"
-          message: "{{ (notify_message if renewed else failure_message) | replace('{days}', days_text) }}"
+          title: "{{ notify_title if outside_window else failure_title }}"
+          message: "{{ (notify_message if outside_window else failure_message) | replace('{days}', days_text) }}"
         alias: Send the success or failure notification
       - stop: Post-restart notification sent
     alias: After a restart by this automation, report the result (if enabled)
