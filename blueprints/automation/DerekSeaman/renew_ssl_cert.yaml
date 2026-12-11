@@ -3,7 +3,7 @@ blueprint:
   description: |
     # 🔐 Renew Let's Encrypt Certificate
 
-    **Version: 1.0.4**
+    **Version: 1.0.5**
 
     Keep your Let's Encrypt certificate renewed and loaded, without lifting a finger! 🔐✨
 
@@ -146,30 +146,9 @@ blueprint:
       description: >-
         Notifications need the Core restart. They're sent after Home Assistant
         restarts, so with "Restart Home Assistant Core after renewal" off, no
-        notification is sent. An outside-window notification reports the
-        certificate's days left. It does not confirm that a renewal happened,
-        because certbot skips renewal until the certificate is due.
+        notification is sent. Each notification has its own toggle below, off
+        by default. Both use the notification entity selected here.
       input:
-        send_outside_window_notification:
-          name: Send outside-window notification (optional)
-          description: >-
-            Optional. After the blueprint restarts Home Assistant Core, sends a
-            message with the days left on the certificate when it is outside the
-            renewal window. Needs the Core restart to be on and a notification
-            entity. Off by default.
-          default: false
-          selector:
-            boolean: {}
-        send_failure_notification:
-          name: Send failure notification (optional)
-          description: >-
-            Optional. After the blueprint restarts Home Assistant Core, sends a
-            failure message when the certificate is still inside the renewal
-            window. Needs the Core restart to be on and a notification entity.
-            Off by default.
-          default: false
-          selector:
-            boolean: {}
         notify_entity:
           name: Notification entity
           description: A notify entity to send the notification to, such as the one for your phone's mobile app.
@@ -178,6 +157,23 @@ blueprint:
             entity:
               domain: notify
               multiple: true
+    outside_window_notification:
+      name: Outside renewal window notification
+      icon: mdi:bell-check
+      collapsed: true
+      description: >-
+        Sent after the restart when the certificate is outside the renewal
+        window. It reports the days left. It does not confirm that a renewal
+        happened, because certbot skips renewal until the certificate is due.
+      input:
+        send_outside_window_notification:
+          name: Send outside-window notification (optional)
+          description: >-
+            Optional. Needs the Core restart to be on and a notification entity.
+            Off by default.
+          default: false
+          selector:
+            boolean: {}
         notification_title:
           name: Outside renewal window message title
           default: Let's Encrypt certificate check
@@ -186,13 +182,27 @@ blueprint:
         notification_message:
           name: Outside renewal window message
           description: >-
-            Sent when the certificate is outside the renewal window after the
-            restart. It does not mean renewal happened. Use {days} to insert the
-            number of days until it expires.
+            Use {days} to insert the number of days until the certificate expires.
           default: Certificate check complete. {days} days until it expires.
           selector:
             text:
               multiline: true
+    failure_notification:
+      name: Failure notification
+      icon: mdi:bell-alert
+      collapsed: true
+      description: >-
+        Sent after the restart when the certificate is still inside the renewal
+        window, which means renewal failed.
+      input:
+        send_failure_notification:
+          name: Send failure notification (optional)
+          description: >-
+            Optional. Needs the Core restart to be on and a notification entity.
+            Off by default.
+          default: false
+          selector:
+            boolean: {}
         failure_notification_title:
           name: Failure message title
           default: Certificate renewal failed
@@ -201,9 +211,7 @@ blueprint:
         failure_notification_message:
           name: Failure message
           description: >-
-            Sent when the certificate is still inside the renewal window after
-            the restart, which means renewal failed. Use {days} to insert the
-            number of days until it expires.
+            Use {days} to insert the number of days until the certificate expires.
           default: >-
             Certificate renewal failed. The certificate still expires in {days}
             days. Check the Let's Encrypt app log.

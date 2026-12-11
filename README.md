@@ -46,12 +46,18 @@ Based on [TJ-developer's gist](https://gist.github.com/TJ-developer/b216ee49b1f7
 
    **Notifications (optional, collapsed)**
 
-   Notifications are optional and off by default. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action. After the blueprint's Core restart, at most one notification is sent: a message with the days left if the certificate is now outside the renewal window, or a failure message if it's still inside. Each has its own toggle, and both are off by default. The outside-window message does not mean the certificate was renewed. Certbot skips renewal until the certificate is due, so a check can pass with no renewal. Nothing is sent before the restart.
-   - **Send outside-window notification (optional):** off by default. Needs the Core restart to be on.
-   - **Send failure notification (optional):** off by default. Needs the Core restart to be on.
+   Notifications are optional. They use `notify` entities, such as `notify.mobile_app_<your_phone>`, sent with the `notify.send_message` action. After the blueprint's Core restart, at most one notification is sent: an outside-window message if the certificate is now outside the renewal window, or a failure message if it's still inside. Nothing is sent before the restart.
    - **Notification entity:** one or more `notify` entities. With none selected, nothing is sent.
+
+   **Outside renewal window notification (optional, collapsed)**
+   - **Send outside-window notification (optional):** off by default. Needs the Core restart to be on.
    - **Outside renewal window message title:** default "Let's Encrypt certificate check"
    - **Outside renewal window message:** default "Certificate check complete. {days} days until it expires."
+
+   The outside-window message does not mean the certificate was renewed. Certbot skips renewal until the certificate is due, so a check can pass with no renewal.
+
+   **Failure notification (optional, collapsed)**
+   - **Send failure notification (optional):** off by default. Needs the Core restart to be on.
    - **Failure message title:** default "Certificate renewal failed"
    - **Failure message:** default "Certificate renewal failed. The certificate still expires in {days} days. Check the Let's Encrypt app log."
 
